@@ -393,6 +393,22 @@
     return out.join('');
   }
 
+  function formatJobTime(tsMs) {
+    if (!tsMs) return '';
+    try {
+      const d = new Date(Number(tsMs));
+      if (Number.isNaN(d.getTime())) return '';
+      const pad = (n) => String(n).padStart(2, '0');
+      const now = new Date();
+      const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+      return sameDay
+        ? `${pad(d.getHours())}:${pad(d.getMinutes())}`
+        : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    } catch {
+      return '';
+    }
+  }
+
   function engineLabel(eng) {
     if (eng === 'antigravity') return 'Antigravity';
     if (eng === 'codex') return 'Codex';
@@ -522,24 +538,28 @@
 
     body.innerHTML = `
       ${agyBannerHtml}
-      <div class="yx-ai-job-tabs">
-        ${jobs
-          .slice(0, 8)
-          .map(
-            (j) => `<button type="button" class="pt-btn pt-btn-sm ${j.id === cur.id ? 'pt-btn-subtle' : ''}" data-pick-job="${escapeHtml(j.id)}">${escapeHtml(j.title)}</button>`
-          )
-          .join('')}
+      <div class="pt-toolbar" style="justify-content:space-between;gap:8px;">
+        <div class="yx-ai-job-tabs" style="flex:1;min-width:0;">
+          ${jobs
+            .slice(0, 20)
+            .map(
+              (j) => `<button type="button" class="pt-btn pt-btn-sm ${j.id === cur.id ? 'pt-btn-subtle' : ''}" data-pick-job="${escapeHtml(j.id)}" title="${escapeHtml(j.title)} · ${escapeHtml(formatJobTime(j.startedAt))}">${escapeHtml(j.title)}</button>`
+            )
+            .join('')}
+        </div>
+        <button type="button" id="btn-dt-clear-jobs" class="pt-btn pt-btn-sm" style="flex-shrink:0;" title="清空已完成的历史记录">清空历史</button>
       </div>
       <div class="pt-toolbar" style="justify-content:space-between;">
         <div class="pt-toolbar" style="gap:8px;">
           <span class="pt-pill ${statusCls}">${statusText}</span>
           <span class="pt-chip-tag">${escapeHtml(engineLabel(cur.engine))}</span>
-          <span class="pt-muted" style="font-size:12px;">${escapeHtml(cur.title)}</span>
+          <span class="pt-muted" style="font-size:12px;">${escapeHtml(cur.title)}${cur.startedAt ? ` · ${escapeHtml(formatJobTime(cur.startedAt))}` : ''}</span>
         </div>
         <div class="pt-toolbar" style="gap:6px;">
           <button type="button" id="btn-dt-toggle-raw" class="pt-btn pt-btn-sm">${drawerRawMode ? '渲染视图' : '原始文本'}</button>
           <button type="button" id="btn-dt-copy-prompt" class="pt-btn pt-btn-sm">复制 Prompt</button>
           <button type="button" id="btn-dt-copy-output" class="pt-btn pt-btn-sm pt-btn-subtle">复制结果</button>
+          ${cur.status !== 'running' ? `<button type="button" id="btn-dt-delete-job" class="pt-btn pt-btn-sm" title="删除此条记录">删除</button>` : ''}
         </div>
       </div>
       ${savedBannerHtml}
@@ -547,6 +567,19 @@
     `;
 
     bindAgyBanner();
+    document.getElementById('btn-dt-clear-jobs')?.addEventListener('click', async () => {
+      await apiPost('/api/desktop_ai_clear', {});
+      activeDrawerJobId = '';
+      await updateAiHeaderBadge();
+      await renderAiDrawer();
+      showDesktopToast('已清空 AI 历史记录');
+    });
+    document.getElementById('btn-dt-delete-job')?.addEventListener('click', async () => {
+      await apiPost('/api/desktop_ai_delete', { id: cur.id });
+      activeDrawerJobId = '';
+      await updateAiHeaderBadge();
+      await renderAiDrawer();
+    });
     document.getElementById('btn-dt-toggle-raw')?.addEventListener('click', () => {
       drawerRawMode = !drawerRawMode;
       void renderAiDrawer();

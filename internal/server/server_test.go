@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -28,6 +29,38 @@ func postJSON(t *testing.T, h http.Handler, path string, payload map[string]any)
 		t.Fatalf("%s invalid json: %v", path, err)
 	}
 	return out
+}
+
+func TestAIRunnerHistoryPersistence(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "ai-history.json")
+	m1 := airunner.NewManagerWithStore(nil, store)
+	job, err := m1.StartJob(airunner.StartOptions{
+		Title:  "云效日报 2026-12-22",
+		Prompt: "test prompt",
+		Engine: "copy",
+	})
+	if err != nil {
+		t.Fatalf("StartJob failed: %v", err)
+	}
+	if len(m1.ListJobs()) != 1 {
+		t.Fatalf("expected 1 job, got %d", len(m1.ListJobs()))
+	}
+
+	// Simulate app restart with a fresh manager pointing to the same file
+	m2 := airunner.NewManagerWithStore(nil, store)
+	loaded := m2.ListJobs()
+	if len(loaded) != 1 || loaded[0].ID != job.ID || loaded[0].Title != job.Title {
+		t.Fatalf("persisted jobs mismatch after restart: %+v", loaded)
+	}
+
+	// Delete & verify persistence
+	if !m2.DeleteJob(job.ID) {
+		t.Fatalf("DeleteJob returned false")
+	}
+	m3 := airunner.NewManagerWithStore(nil, store)
+	if len(m3.ListJobs()) != 0 {
+		t.Fatalf("expected 0 jobs after delete & reload, got %d", len(m3.ListJobs()))
+	}
 }
 
 func TestParseAntigravityStreamLine(t *testing.T) {

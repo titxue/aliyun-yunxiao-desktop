@@ -79,6 +79,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/desktop_ai_start", s.jsonHandler(s.handleDesktopAIStart))
 	mux.HandleFunc("/api/desktop_ai_jobs", s.jsonHandler(s.handleDesktopAIJobs))
 	mux.HandleFunc("/api/desktop_ai_job", s.jsonHandler(s.handleDesktopAIJob))
+	mux.HandleFunc("/api/desktop_ai_delete", s.jsonHandler(s.handleDesktopAIDelete))
+	mux.HandleFunc("/api/desktop_ai_clear", s.jsonHandler(s.handleDesktopAIClear))
 
 	// Full Yunxiao workbench API parity
 	mux.HandleFunc("/api/yunxiao_app_ui_version", s.jsonHandler(func(_ map[string]any) (any, error) {
@@ -310,6 +312,16 @@ func (s *Server) handleDesktopAIJob(data map[string]any) (any, error) {
 		return nil, fmt.Errorf("未找到任务")
 	}
 	return map[string]any{"ok": true, "job": job}, nil
+}
+
+func (s *Server) handleDesktopAIDelete(data map[string]any) (any, error) {
+	s.AI.DeleteJob(strArg(data, "id"))
+	return map[string]any{"ok": true, "jobs": s.AI.ListJobs()}, nil
+}
+
+func (s *Server) handleDesktopAIClear(_ map[string]any) (any, error) {
+	removed := s.AI.ClearHistory()
+	return map[string]any{"ok": true, "removed": removed, "jobs": s.AI.ListJobs()}, nil
 }
 
 // ==================== Yunxiao Workbench Handlers ====================

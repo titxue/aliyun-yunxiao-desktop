@@ -43,17 +43,153 @@ type EngineAvailability struct {
 type DailyReportSaver func(orgID, spaceID, date, assignedTo, markdown string) (webURL string, err error)
 
 type Manager struct {
-	mu    sync.RWMutex
-	jobs  map[string]*Job
-	order []string
-	saver DailyReportSaver
+	mu        sync.RWMutex
+	jobs      map[string]*Job
+	order     []string
+	saver     DailyReportSaver
+	storePath string
+}
+
+const maxHistoryJobs = 50
+
+func DefaultHistoryFilePath() string {
+	return filepath.Join(config.HomeDir(), ".yunxiao-desktop-ai-history.json")
 }
 
 func NewManager(saver DailyReportSaver) *Manager {
-	return &Manager{
-		jobs:  map[string]*Job{},
-		saver: saver,
+	return NewManagerWithStore(saver, DefaultHistoryFilePath())
+}
+
+func NewManagerWithStore(saver DailyReportSaver, storePath string) *Manager {
+	m := &Manager{
+		jobs:      map[string]*Job{},
+		saver:     saver,
+		storePath: strings.TrimSpace(storePath),
 	}
+	m.loadHistory()
+	return m
+}
+
+type persistedHistory struct {
+	Version int    `json:"version"`
+	Jobs    []*Job `json:"jobs"`
+}
+
+func (m *Manager) loadHistory() {
+	if m.storePath == "" {
+		return
+	}
+	b, err := os.ReadFile(m.storePath)
+	if err != nil || len(b) == 0 {
+		return
+	}
+	var h persistedHistory
+	if err := json.Unmarshal(b, &h); err != nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, j := range h.Jobs {
+		if j == nil || strings.TrimSpace(j.ID) == "" {
+			continue
+		}
+		if j.Status == "running" {
+			j.Status = "error"
+			if j.Error == "" {
+				j.Error = "应用重启，上次执行已中断"
+			}
+			if j.Output == "" {
+				j.Output = j.Error
+			}
+			if j.FinishedAt == 0 {
+				j.FinishedAt = time.Now().UnixMilli()
+			}
+		}
+		m.jobs[j.ID] = j
+		m.order = append(m.order, j.ID)
+	}
+	if len(m.order) > maxHistoryJobs {
+		drop := m.order[:len(m.order)-maxHistoryJobs]
+		for _, id := range drop {
+			delete(m.jobs, id)
+		}
+		m.order = m.order[len(m.order)-maxHistoryJobs:]
+	}
+}
+
+func (m *Manager) saveHistory() {
+	if m.storePath == "" {
+		return
+	}
+	m.mu.RLock()
+	list := make([]*Job, 0, len(m.order))
+	for _, id := range m.order {
+		if j, ok := m.jobs[id]; ok {
+			cp := *j
+			list = append(list, &cp)
+		}
+	}
+	m.mu.RUnlock()
+
+	data, err := json.MarshalIndent(persistedHistory{
+		Version: 1,
+		Jobs:    list,
+	}, "", "  ")
+	if err != nil {
+		return
+	}
+	tmpPath := m.storePath + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0o600); err == nil {
+		if err := os.Rename(tmpPath, m.storePath); err != nil {
+			_ = os.WriteFile(m.storePath, data, 0o600)
+			_ = os.Remove(tmpPath)
+		}
+		return
+	}
+	_ = os.WriteFile(m.storePath, data, 0o600)
+}
+
+func (m *Manager) DeleteJob(id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false
+	}
+	m.mu.Lock()
+	if _, ok := m.jobs[id]; !ok {
+		m.mu.Unlock()
+		return false
+	}
+	delete(m.jobs, id)
+	next := make([]string, 0, len(m.order))
+	for _, oid := range m.order {
+		if oid != id {
+			next = append(next, oid)
+		}
+	}
+	m.order = next
+	m.mu.Unlock()
+	m.saveHistory()
+	return true
+}
+
+func (m *Manager) ClearHistory() int {
+	m.mu.Lock()
+	removed := 0
+	next := make([]string, 0, len(m.order))
+	for _, oid := range m.order {
+		if j, ok := m.jobs[oid]; ok && j.Status == "running" {
+			next = append(next, oid)
+			continue
+		}
+		delete(m.jobs, oid)
+		removed++
+	}
+	m.order = next
+	m.mu.Unlock()
+	if removed > 0 {
+		m.saveHistory()
+	}
+	return removed
 }
 
 func AntigravityInstallCommand() string {
@@ -254,7 +390,7 @@ func (m *Manager) StartJob(opts StartOptions) (*Job, error) {
 	m.mu.Lock()
 	m.jobs[id] = job
 	m.order = append(m.order, id)
-	if len(m.order) > 20 {
+	if len(m.order) > maxHistoryJobs {
 		oldID := m.order[0]
 		m.order = m.order[1:]
 		delete(m.jobs, oldID)
@@ -267,10 +403,12 @@ func (m *Manager) StartJob(opts StartOptions) (*Job, error) {
 		job.Output = "当前未启用本地 AI CLI（或设置为仅复制模式）。已为你准备好完整结构化 Prompt，可直接点击上方「复制 Prompt」粘贴到 Antigravity / Codex / Claude 中执行。"
 		job.FinishedAt = time.Now().UnixMilli()
 		m.mu.Unlock()
+		m.saveHistory()
 		cp := *job
 		return &cp, nil
 	}
 
+	m.saveHistory()
 	go m.executeCLI(job, engine, avail, opts.WorkDir, dailyMeta)
 	cp := *job
 	return &cp, nil
@@ -466,6 +604,7 @@ func (m *Manager) executeCLI(job *Job, engine string, avail EngineAvailability, 
 			job.Error = saveErr.Error()
 			job.FinishedAt = time.Now().UnixMilli()
 			m.mu.Unlock()
+			m.saveHistory()
 			return
 		}
 		savedURL = url
@@ -483,6 +622,7 @@ func (m *Manager) executeCLI(job *Job, engine string, avail EngineAvailability, 
 	job.Status = "done"
 	job.FinishedAt = time.Now().UnixMilli()
 	m.mu.Unlock()
+	m.saveHistory()
 }
 
 func (m *Manager) failJob(job *Job, msg string) {
@@ -494,4 +634,5 @@ func (m *Manager) failJob(job *Job, msg string) {
 	}
 	job.FinishedAt = time.Now().UnixMilli()
 	m.mu.Unlock()
+	m.saveHistory()
 }
