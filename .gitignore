@@ -1,0 +1,20 @@
+# Build outputs
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Logs & local env/cache
+*.log
+.env
+.env.*
+.yunxiao-plugin.env
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
