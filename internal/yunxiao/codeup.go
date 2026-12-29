@@ -29,6 +29,7 @@ type Repository struct {
 
 type Reviewer struct {
 	ID          string `json:"id"`
+	UserID      string `json:"userId"`
 	AvatarURL   string `json:"avatarUrl"`
 	Name        string `json:"name"`
 	HasReviewed bool   `json:"hasReviewed"`
@@ -160,8 +161,10 @@ func normalizeChangeRequest(raw any, orgID string) ChangeRequest {
 	if arr, ok := m["reviewers"].([]any); ok {
 		for _, it := range arr {
 			rm := asMap(it)
+			uid := firstStr(rm, "userId", "id")
 			reviewers = append(reviewers, Reviewer{
 				ID:          firstStr(rm, "id", "userId"),
+				UserID:      uid,
 				AvatarURL:   firstStr(rm, "avatarUrl", "avatar"),
 				Name:        firstStr(rm, "name", "username"),
 				HasReviewed: boolVal(rm["hasReviewed"]) || strings.EqualFold(strVal(rm["reviewOpinionStatus"]), "PASS"),
@@ -833,6 +836,41 @@ func (c *Client) ExecuteMRAction(orgID, repoID, localID, action string, params m
 	var res any
 	var err error
 	switch action {
+	case "addReviewers":
+		detail, _, _, errDet := c.GetChangeRequestDetail(orgID, repoID, localID)
+		if errDet != nil {
+			return nil, errDet
+		}
+		seen := map[string]bool{}
+		var userIDs []string
+		for _, rv := range detail.Reviewers {
+			if id := strings.TrimSpace(rv.UserID); id != "" && !seen[id] {
+				seen[id] = true
+				userIDs = append(userIDs, id)
+			}
+		}
+		if rawIDs, ok := params["userIds"].([]any); ok {
+			for _, it := range rawIDs {
+				if id := strings.TrimSpace(strVal(it)); id != "" && !seen[id] {
+					seen[id] = true
+					userIDs = append(userIDs, id)
+				}
+			}
+		}
+		if len(userIDs) == 0 {
+			return nil, fmt.Errorf("请检查评审人信息。")
+		}
+		res, err = c.Request(http.MethodPost, base+"/person/REVIEWER", nil, map[string]any{"userIds": userIDs})
+	case "approve", "reject":
+		opinion := "PASS"
+		if action == "reject" {
+			opinion = "NOT_PASS"
+		}
+		body := map[string]any{"reviewOpinion": opinion}
+		if comment := firstStr(params, "comment", "reviewComment"); comment != "" {
+			body["reviewComment"] = comment
+		}
+		res, err = c.Request(http.MethodPost, base+"/review", nil, body)
 	case "merge":
 		body := map[string]any{
 			"mergeType":          firstStr(params, "mergeType"),
