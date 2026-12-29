@@ -2228,6 +2228,19 @@ button.pt-pill-info:hover { filter: brightness(1.12); }
   .pt-pagination { padding: 8px 12px; }
 }
 
+.pt-daily-row-actions [data-daily-ignore] {
+  min-width: 48px;
+  justify-content: center;
+}
+.pt-daily-row-actions [data-daily-ai] {
+  min-width: 84px;
+  justify-content: center;
+}
+.pt-daily-row-actions [data-daily-write] {
+  min-width: 68px;
+  justify-content: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pt-skel, .pt-tab, .pt-btn, .pt-icon-btn, .pt-list-row, .pt-drill-chev, .pt-pulse-dot {
     animation: none !important;
@@ -3685,10 +3698,10 @@ ${t.description||"(\u65E0)"}`}),Se(b,"\u5DF2\u9644\u52A0 \u2713")}catch(v){A(`\u
                 </div>
               </div>
             </div>
-            <div class="pt-row-actions">
+            <div class="pt-row-actions pt-daily-row-actions">
               <button class="pt-btn pt-btn-sm pt-btn-ghost" type="button" data-daily-ignore="${y(k)}" title="\u6807\u8BB0\u4E3A\u8BF7\u5047/\u4F11\u5047\uFF0C\u6682\u4E0D\u8BA1\u5165\u7A7A\u7F3A" ${J?"disabled":""}>\u8BF7\u5047</button>
               ${s?`<button class="pt-btn pt-btn-sm ${R?"pt-btn-primary":"pt-btn-subtle"}" type="button" data-daily-ai="${y(k)}" ${a.dailyBusy||J?"disabled":""} title="\u81EA\u52A8\u91C7\u96C6\u5F53\u5929 Codeup MR\u3001Git \u63D0\u4EA4\u4E0E Projex \u9700\u6C42\u4EFB\u52A1\uFF0C\u7531 AI \u603B\u7ED3\u5E76\u76F4\u63A5\u5199\u5165\u4E91\u6548">${J?"AI \u64B0\u5199\u4E2D...":"AI \u5199\u65E5\u62A5"}</button>`:""}
-              <button class="pt-btn pt-btn-sm ${!s&&R?"pt-btn-primary":""}" type="button" data-daily-write="${y(k)}" ${a.dailyBusy||J?"disabled":""}>${R?"\u5FEB\u901F\u5199":"\u5FEB\u901F\u8865\u5199"}</button>
+              <button class="pt-btn pt-btn-sm ${!s&&R?"pt-btn-primary":""}" type="button" data-daily-write="${y(k)}" ${a.dailyBusy||J?"disabled":""}>\u5FEB\u901F\u5199</button>
             </div>
           </div>
         `}).join(""),e.querySelectorAll("[data-daily-ai]").forEach(k=>{k.addEventListener("click",()=>{Xi(k.dataset.dailyAi,k)})}),e.querySelectorAll("[data-daily-write]").forEach(k=>{k.addEventListener("click",()=>{Ku(k.dataset.dailyWrite,k)})}),e.querySelectorAll("[data-daily-ignore]").forEach(k=>{k.addEventListener("click",()=>{a.dailyIgnoredDates.add(k.dataset.dailyIgnore),Uf(),fe()})}),K("daily-missing-pagination",v,k=>{a.dailyMissingPage=k,fe()},a.dailyBusy)),c.ignoredInRange.length>0?(n.hidden=!1,n.innerHTML=`
